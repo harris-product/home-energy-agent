@@ -4,7 +4,7 @@
 
 UK dynamic tariffs like Octopus Agile change price every half-hour, sometimes going negative overnight or at sunny middays. Shifting a dishwasher, washing machine or EV charge into the cheap half-hours saves real money, but nobody wants to check prices every evening. This MCP server lets an agent do it: fetch the live prices, find the cheapest window before your deadline, explain the saving, and schedule the smart plug once you agree.
 
-> **Status:** MVP. Live Octopus prices and the planner work. Scheduling is **dry-run**: it records what it would switch rather than switching a real plug. Smart plug backends are next. See [PRD](docs/PRD.md).
+> **Status:** MVP. The planner and MCP tools are tested against a sample day. The live price client is built to Octopus's current API format (checked against real responses) but hasn't had a long live run yet. Scheduling is **dry-run**: it records what it would switch rather than switching a real plug. Smart plug backends are next. See [PRD](docs/PRD.md).
 
 ## Example
 
