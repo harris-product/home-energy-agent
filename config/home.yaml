@@ -1,0 +1,23 @@
+# Your home: tariff region and the loads the agent may schedule.
+tariff:
+  region: C              # C = London. See README for region letters.
+  product: auto          # auto-discover the current Agile product, or pin e.g. AGILE-24-10-01
+
+timezone: Europe/London
+
+appliances:
+  dishwasher:
+    kind: block          # must run in one uninterrupted stretch
+    duration_h: 2.0
+    power_kw: 1.2
+    plug: kitchen-dishwasher
+  washing_machine:
+    kind: block
+    duration_h: 1.5
+    power_kw: 0.8
+    plug: utility-washer
+  ev:
+    kind: energy         # can be split across any half-hours before the deadline
+    power_kw: 7.0
+    default_kwh: 20
+    plug: driveway-charger
