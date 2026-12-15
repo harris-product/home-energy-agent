@@ -38,7 +38,7 @@ UK dynamic tariffs like Octopus Agile change price every half-hour, sometimes go
 git clone https://github.com/harris-product/home-energy-agent
 cd home-energy-agent
 pip install -e ".[dev]"
-pytest                                       # 13 tests
+pytest                                       # 15 tests
 energy-agent config/home.yaml --sample       # offline sample day
 energy-agent config/home.yaml                # live Octopus Agile prices
 ```

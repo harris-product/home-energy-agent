@@ -48,9 +48,14 @@ class Plan:
         return round(self.cost_now_p - self.cost_p, 1)
 
 
+def half_hour_start(t: datetime) -> datetime:
+    """Start of the half-hour that t falls in."""
+    return t.replace(minute=0 if t.minute < 30 else 30, second=0, microsecond=0)
+
+
 def _window(prices: list[Slot], start: datetime, deadline: datetime) -> list[Slot]:
     """Known half-hours from the one we're in now up to the deadline."""
-    first = start.replace(minute=0 if start.minute < 30 else 30, second=0, microsecond=0)
+    first = half_hour_start(start)
     return [s for s in prices if s.start >= first and s.end <= deadline]
 
 

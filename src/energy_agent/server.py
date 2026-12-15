@@ -17,7 +17,7 @@ import yaml
 from mcp.server.mcpserver import MCPServer
 
 from .actuators import DryRunActuator, Switch
-from .planner import Load, Plan, PlanError, plan
+from .planner import Load, Plan, PlanError, half_hour_start, plan
 from .prices import Slot, fetch_agile, parse_rates
 
 SAMPLE = Path(__file__).parent / "sample_prices.json"
@@ -27,8 +27,9 @@ mcp = MCPServer(
     instructions=(
         "Plans when to run household loads on a half-hourly electricity tariff. Use plan_load to "
         "find the cheapest time before the person's deadline, show them the explanation, and "
-        "only call commit_plan once they agree. Prices are in pence per kWh including VAT. "
-        "Times are UK local time."
+        "only call commit_plan once they agree. If they agree only after the plan's first "
+        "half-hour is over, commit_plan refuses: call plan_load again. Prices are in pence per "
+        "kWh including VAT. Times are UK local time."
     ),
 )
 
@@ -61,7 +62,7 @@ class State:
 def sample_prices(now: datetime) -> list[Slot]:
     """The bundled sample day, re-dated to start at the current half-hour."""
     slots = parse_rates(json.loads(SAMPLE.read_text()))
-    first = now.replace(minute=0 if now.minute < 30 else 30, second=0, microsecond=0)
+    first = half_hour_start(now)
     shift = first - slots[0].start
     return [Slot(s.start + shift, s.pence_per_kwh) for s in slots]
 
@@ -156,6 +157,15 @@ async def commit_plan(plan_id: str) -> dict:
     p = s.plans.pop(plan_id, None)
     if p is None:
         return {"ok": False, "error": "Unknown or already-committed plan id."}
+    # A plan agreed to late would switch on for a window that is already partly over, so an
+    # energy load could miss its kWh by the deadline. Starting within the current half-hour is
+    # fine (plan_load can choose it); anything earlier means the plan is out of date.
+    first = min(sl.start for sl in p.slots)
+    if first < half_hour_start(s.clock()):
+        return {"ok": False, "error": (
+            f"This plan started at {s.local(first)}, which has already passed, so it wasn't "
+            "scheduled. Run plan_load again for an up-to-date plan."
+        )}
     plug = s.cfg["appliances"][p.load].get("plug", p.load)
     s.actuator.schedule([Switch(plug, a, b) for a, b in p.runs])
     return {"ok": True, "dry_run": True, "scheduled": [

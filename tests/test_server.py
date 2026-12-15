@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -49,3 +49,26 @@ def test_unknown_appliance_and_cancel():
     r = call("plan_load", {"appliance": "washing_machine", "deadline": "07:00"})
     call("commit_plan", {"plan_id": r["plan_id"]})
     assert call("cancel", {"appliance": "washing_machine"})["cancelled"] == 1
+
+
+def _plan_start(plan_id):
+    return min(sl.start for sl in server._state.plans[plan_id].slots)
+
+
+def test_commit_refuses_plan_whose_window_has_started_passing():
+    r = call("plan_load", {"appliance": "dishwasher", "deadline": "07:00"})
+    start = _plan_start(r["plan_id"])
+    # Person agrees an hour after the planned start: the window is half over.
+    server._state.clock = lambda: start + timedelta(minutes=65)
+    c = call("commit_plan", {"plan_id": r["plan_id"]})
+    assert c["ok"] is False
+    assert "plan_load again" in c["error"]
+    assert call("get_schedule", {})["items"] == []
+
+
+def test_commit_allowed_within_the_plans_first_half_hour():
+    r = call("plan_load", {"appliance": "ev", "deadline": "07:30"})
+    start = _plan_start(r["plan_id"])
+    server._state.clock = lambda: start + timedelta(minutes=10)
+    assert call("commit_plan", {"plan_id": r["plan_id"]})["ok"]
+    assert len(call("get_schedule", {})["items"]) >= 1
