@@ -4,6 +4,10 @@ Newest first.
 
 ---
 
+### 005 · Out-of-date plans can't be committed
+**Decision:** `commit_plan` refuses a plan once its first half-hour is over, and asks for a fresh plan. Committing during that first half-hour is still allowed.
+**Why:** People agree to plans late ("yes" at 3:40am to a plan that started at 3:00). Scheduling it anyway would switch on for a window that's partly gone, and an EV could miss its kWh by the deadline without anyone being told. Re-planning is cheap and the new plan's explanation is honest about what's left.
+
 ### 004 · Dry-run actuator first
 **Decision:** v0.1 records switches to a file instead of controlling plugs.
 **Why:** The planner's job is to be trusted. A month of dry-run plans compared against what I'd have done by hand tells me whether it's right before anything gets switched.
