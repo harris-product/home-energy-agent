@@ -77,17 +77,35 @@ def _s() -> State:
 
 
 def _parse_deadline(text: str, s: State) -> datetime:
-    """Accepts 'HH:MM' (next occurrence, UK time) or an ISO datetime."""
-    now_local = s.clock().astimezone(s.tz)
-    try:
-        hh, mm = (int(x) for x in text.strip().split(":"))
-        d = now_local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    """Accepts 'HH:MM' (next occurrence, UK time) or an ISO datetime.
+
+    Raises ValueError with a message the agent can act on, rather than the parser's own.
+    """
+    now = s.clock()
+    now_local = now.astimezone(s.tz)
+    text = text.strip()
+    if ":" in text and len(text) <= 5:
+        try:
+            hh, mm = (int(x) for x in text.split(":"))
+            d = now_local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        except ValueError:
+            raise ValueError(
+                f"Deadline {text!r} isn't a valid time. Use 24-hour 'HH:MM', e.g. '07:00'."
+            ) from None
         if d <= now_local:
             d += timedelta(days=1)
         return d.astimezone(timezone.utc)
-    except ValueError:
+    try:
         d = datetime.fromisoformat(text)
-        return (d if d.tzinfo else d.replace(tzinfo=s.tz)).astimezone(timezone.utc)
+    except ValueError:
+        raise ValueError(
+            f"Couldn't read deadline {text!r}. Use 24-hour 'HH:MM' (e.g. '07:00' for 7am) "
+            "or an ISO datetime such as '2026-12-21T07:00'."
+        ) from None
+    d = (d if d.tzinfo else d.replace(tzinfo=s.tz)).astimezone(timezone.utc)
+    if d <= now:
+        raise ValueError(f"Deadline {s.local(d)} has already passed.")
+    return d
 
 
 @mcp.tool()
@@ -129,9 +147,17 @@ async def plan_load(appliance: str, deadline: str, kwh: float | None = None) -> 
     s = _s()
     spec = s.cfg["appliances"].get(appliance)
     if spec is None:
-        return {"ok": False, "error": f"Unknown appliance {appliance!r}"}
-    load = Load(appliance, spec["kind"], spec["power_kw"], spec.get("duration_h"),
-                kwh or spec.get("default_kwh"))
+        known = ", ".join(sorted(s.cfg["appliances"]))
+        return {"ok": False, "error": f"Unknown appliance {appliance!r}. Known: {known}."}
+    if kwh is not None and kwh <= 0:
+        return {"ok": False, "error": f"kwh must be more than 0 (got {kwh:g})."}
+    if spec["kind"] == "energy":
+        kwh = kwh if kwh is not None else spec.get("default_kwh")
+        if kwh is None:
+            return {"ok": False, "error": (
+                f"{appliance} needs a kwh amount: none was given and config has no default_kwh."
+            )}
+    load = Load(appliance, spec["kind"], spec["power_kw"], spec.get("duration_h"), kwh)
     try:
         p = plan(load, s.prices(), s.clock(), _parse_deadline(deadline, s), str(s.tz))
     except (PlanError, OSError, ValueError) as e:
