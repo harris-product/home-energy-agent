@@ -80,7 +80,7 @@ def plan(load: Load, prices: list[Slot], start: datetime, deadline: datetime,
          tz: str = "Europe/London") -> Plan:
     window = _window(prices, start, deadline)
     n = load.slots_needed()
-    if n == 0:
+    if n <= 0:
         raise PlanError("Nothing to schedule.")
     if len(window) < n:
         raise PlanError(

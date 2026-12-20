@@ -72,3 +72,43 @@ def test_commit_allowed_within_the_plans_first_half_hour():
     server._state.clock = lambda: start + timedelta(minutes=10)
     assert call("commit_plan", {"plan_id": r["plan_id"]})["ok"]
     assert len(call("get_schedule", {})["items"]) >= 1
+
+
+def test_unknown_appliance_lists_the_known_ones():
+    r = call("plan_load", {"appliance": "kettle", "deadline": "07:00"})
+    assert "dishwasher" in r["error"] and "ev" in r["error"]
+
+
+def test_rejects_zero_or_negative_kwh_instead_of_using_default():
+    for bad in (0, -5):
+        r = call("plan_load", {"appliance": "ev", "deadline": "07:30", "kwh": bad})
+        assert r["ok"] is False
+        assert "more than 0" in r["error"]
+    assert server._state.plans == {}
+
+
+def test_energy_load_without_kwh_or_default_is_a_clear_error():
+    cfg = {**CFG, "appliances": {"battery": {"kind": "energy", "power_kw": 3.0}}}
+    server._state.cfg = cfg
+    r = call("plan_load", {"appliance": "battery", "deadline": "07:00"})
+    assert r["ok"] is False
+    assert "needs a kwh amount" in r["error"]
+
+
+def test_unreadable_deadline_says_what_format_to_use():
+    for bad in ("7am", "25:00", "tomorrow"):
+        r = call("plan_load", {"appliance": "dishwasher", "deadline": bad})
+        assert r["ok"] is False
+        assert "HH:MM" in r["error"], bad
+
+
+def test_past_iso_deadline_says_so_rather_than_blaming_unpublished_prices():
+    r = call("plan_load", {"appliance": "dishwasher", "deadline": "2026-12-12T09:00"})
+    assert r["ok"] is False
+    assert "already passed" in r["error"]
+    assert "4pm" not in r["error"]
+
+
+def test_iso_deadline_still_works():
+    r = call("plan_load", {"appliance": "dishwasher", "deadline": "2026-12-13T07:00"})
+    assert r["ok"]
