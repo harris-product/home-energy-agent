@@ -28,7 +28,9 @@ mcp = MCPServer(
         "Plans when to run household loads on a half-hourly electricity tariff. Use plan_load to "
         "find the cheapest time before the person's deadline, show them the explanation, and "
         "only call commit_plan once they agree. If they agree only after the plan's first "
-        "half-hour is over, commit_plan refuses: call plan_load again. Prices are in pence per "
+        "half-hour is over, commit_plan refuses: call plan_load again. If the appliance is "
+        "already scheduled, commit_plan refuses unless replace=true; ask the person first. "
+        "Prices are in pence per "
         "kWh including VAT. Times are UK local time."
     ),
 )
@@ -177,24 +179,44 @@ async def plan_load(appliance: str, deadline: str, kwh: float | None = None) -> 
 
 
 @mcp.tool()
-async def commit_plan(plan_id: str) -> dict:
-    """Schedule an agreed plan on the appliance's smart plug (dry-run in this version)."""
+async def commit_plan(plan_id: str, replace: bool = False) -> dict:
+    """Schedule an agreed plan on the appliance's smart plug (dry-run in this version).
+
+    replace: if the appliance already has a run that hasn't finished, swap it for this plan.
+    Without it, commit_plan refuses rather than scheduling the appliance twice.
+    """
     s = _s()
-    p = s.plans.pop(plan_id, None)
+    p = s.plans.get(plan_id)
     if p is None:
         return {"ok": False, "error": "Unknown or already-committed plan id."}
     # A plan agreed to late would switch on for a window that is already partly over, so an
     # energy load could miss its kWh by the deadline. Starting within the current half-hour is
     # fine (plan_load can choose it); anything earlier means the plan is out of date.
     first = min(sl.start for sl in p.slots)
-    if first < half_hour_start(s.clock()):
+    now = s.clock()
+    if first < half_hour_start(now):
+        s.plans.pop(plan_id)
         return {"ok": False, "error": (
             f"This plan started at {s.local(first)}, which has already passed, so it wasn't "
             "scheduled. Run plan_load again for an up-to-date plan."
         )}
     plug = s.cfg["appliances"][p.load].get("plug", p.load)
+    # Re-planning ("actually, before 9am") and committing again would otherwise leave both
+    # runs on the plug: the dishwasher runs twice, the EV gets its kWh twice.
+    existing = [i for i in s.actuator.scheduled()
+                if i["plug"] == plug and datetime.fromisoformat(i["off_at"]) > now]
+    if existing and not replace:
+        when = ", ".join(f"{s.local(datetime.fromisoformat(i['on_at']))}–"
+                         f"{s.local(datetime.fromisoformat(i['off_at']))}" for i in existing)
+        return {"ok": False, "error": (
+            f"{p.load} is already scheduled ({when}), so this plan wasn't added on top. "
+            "Ask whether this plan should replace it; if so, call commit_plan again with "
+            "replace=true."
+        )}
+    replaced = s.actuator.cancel(plug, ending_after=now) if existing else 0
+    s.plans.pop(plan_id)
     s.actuator.schedule([Switch(plug, a, b) for a, b in p.runs])
-    return {"ok": True, "dry_run": True, "scheduled": [
+    return {"ok": True, "dry_run": True, "replaced": replaced, "scheduled": [
         {"plug": plug, "on": s.local(a), "off": s.local(b)} for a, b in p.runs]}
 
 
