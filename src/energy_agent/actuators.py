@@ -28,7 +28,7 @@ class Switch:
 class Actuator(Protocol):
     def schedule(self, switches: list[Switch]) -> None: ...
     def scheduled(self) -> list[dict]: ...
-    def cancel(self, plug: str) -> int: ...
+    def cancel(self, plug: str, ending_after: datetime | None = None) -> int: ...
 
 
 class DryRunActuator:
@@ -55,8 +55,15 @@ class DryRunActuator:
     def scheduled(self) -> list[dict]:
         return list(self._items)
 
-    def cancel(self, plug: str) -> int:
+    def cancel(self, plug: str, ending_after: datetime | None = None) -> int:
+        """Remove a plug's switches. With ending_after, only those still unfinished then,
+        so past runs stay on record."""
+        def doomed(i: dict) -> bool:
+            if i["plug"] != plug:
+                return False
+            return ending_after is None or datetime.fromisoformat(i["off_at"]) > ending_after
+
         before = len(self._items)
-        self._items = [i for i in self._items if i["plug"] != plug]
+        self._items = [i for i in self._items if not doomed(i)]
         self._save()
         return before - len(self._items)

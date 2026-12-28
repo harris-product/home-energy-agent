@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from energy_agent import server
-from energy_agent.actuators import DryRunActuator
+from energy_agent.actuators import DryRunActuator, Switch
 
 CFG = yaml.safe_load((Path(__file__).parent.parent / "config" / "home.yaml").read_text())
 NOW = datetime(2026, 12, 12, 16, 10, tzinfo=timezone.utc)
@@ -112,3 +112,48 @@ def test_past_iso_deadline_says_so_rather_than_blaming_unpublished_prices():
 def test_iso_deadline_still_works():
     r = call("plan_load", {"appliance": "dishwasher", "deadline": "2026-12-13T07:00"})
     assert r["ok"]
+
+
+def test_second_commit_for_same_appliance_is_refused_not_stacked():
+    first = call("plan_load", {"appliance": "dishwasher", "deadline": "07:00"})
+    assert call("commit_plan", {"plan_id": first["plan_id"]})["ok"]
+    again = call("plan_load", {"appliance": "dishwasher", "deadline": "09:00"})
+    c = call("commit_plan", {"plan_id": again["plan_id"]})
+    assert c["ok"] is False
+    assert "already scheduled" in c["error"] and "replace=true" in c["error"]
+    assert len(call("get_schedule", {})["items"]) == 1
+    # The refused plan is kept so the agent can confirm and retry with the same id.
+    assert again["plan_id"] in server._state.plans
+
+
+def test_replace_swaps_the_upcoming_run_for_the_new_plan():
+    first = call("plan_load", {"appliance": "ev", "deadline": "07:30"})
+    call("commit_plan", {"plan_id": first["plan_id"]})
+    again = call("plan_load", {"appliance": "ev", "deadline": "07:30", "kwh": 5})
+    c = call("commit_plan", {"plan_id": again["plan_id"], "replace": True})
+    assert c["ok"] and c["replaced"] >= 1
+    items = call("get_schedule", {})["items"]
+    assert [(i["on"], i["off"]) for i in items] == [(r["from"], r["to"]) for r in again["runs"]]
+
+
+def test_other_appliances_and_finished_runs_dont_block_a_commit():
+    w = call("plan_load", {"appliance": "washing_machine", "deadline": "07:00"})
+    assert call("commit_plan", {"plan_id": w["plan_id"]})["ok"]
+    d = call("plan_load", {"appliance": "dishwasher", "deadline": "07:00"})
+    assert call("commit_plan", {"plan_id": d["plan_id"]})["ok"]
+    # Once last night's dishwasher run is over, tonight's can be committed without replace.
+    end = datetime.fromisoformat(server._state.actuator.scheduled()[-1]["off_at"])
+    server._state.clock = lambda: end + timedelta(hours=12)
+    server._state._prices = None  # re-date the sample day to the new clock
+    d2 = call("plan_load", {"appliance": "dishwasher", "deadline": "07:00"})
+    assert call("commit_plan", {"plan_id": d2["plan_id"]})["ok"]
+    assert len(server._state.actuator.scheduled()) == 3
+
+
+def test_actuator_cancel_ending_after_keeps_history():
+    a = DryRunActuator(None)
+    t = datetime(2026, 12, 12, 1, 0, tzinfo=timezone.utc)
+    a.schedule([Switch("p", t, t + timedelta(hours=1)),
+                Switch("p", t + timedelta(days=1), t + timedelta(days=1, hours=1))])
+    assert a.cancel("p", ending_after=t + timedelta(hours=2)) == 1
+    assert len(a.scheduled()) == 1

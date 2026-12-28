@@ -4,6 +4,10 @@ Newest first.
 
 ---
 
+### 007 · One upcoming run per appliance unless the person says replace
+**Decision:** `commit_plan` refuses if the appliance's plug already has a run that hasn't finished, and names it. Calling again with `replace=true` cancels the unfinished run and schedules the new one; finished runs stay on record.
+**Why:** The natural flow is "actually, make it before 9am": re-plan, agree, commit. That used to leave both runs scheduled, so the dishwasher would run twice and the EV would get its kWh twice. Silently replacing would be wrong the other way, so the agent has to ask. Two separate runs of one appliance inside the published-price window is rare enough to leave for later. Keeping finished runs matters for the savings report (milestone 3).
+
 ### 006 · Bad plan inputs fail loudly, with the fix in the message
 **Decision:** `plan_load` rejects `kwh` of 0 or less instead of quietly using the config default, rejects deadlines it can't read or that have passed, and says what format to use or which appliances exist.
 **Why:** The agent is the one reading these errors. "Invalid isoformat string" or a 20 kWh plan when the person said 0 leaves it guessing; "use 'HH:MM', e.g. '07:00'" lets it correct itself on the next call. A past deadline used to be reported as unpublished prices, which was simply wrong.
