@@ -23,7 +23,7 @@ UK dynamic tariffs like Octopus Agile change price every half-hour, sometimes go
 | `list_appliances` | What can be scheduled, from `config/home.yaml` |
 | `plan_load(appliance, deadline, kwh?)` | Cheapest time before a deadline, with cost, saving and a plain-English explanation |
 | `commit_plan(plan_id, replace?)` | Schedules an agreed plan on the appliance's plug (dry-run). Won't schedule an appliance twice unless told to replace its existing run |
-| `get_schedule` / `cancel(appliance)` | See or cancel what's scheduled |
+| `get_schedule` / `cancel(appliance)` | See what's scheduled, or cancel an appliance's upcoming runs (finished runs stay on record) |
 
 ## How it plans
 
@@ -38,7 +38,7 @@ UK dynamic tariffs like Octopus Agile change price every half-hour, sometimes go
 git clone https://github.com/harris-product/home-energy-agent
 cd home-energy-agent
 pip install -e ".[dev]"
-pytest                                       # 25 tests
+pytest                                       # 28 tests
 energy-agent config/home.yaml --sample       # offline sample day
 energy-agent config/home.yaml                # live Octopus Agile prices
 ```

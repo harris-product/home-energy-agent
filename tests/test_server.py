@@ -157,3 +157,31 @@ def test_actuator_cancel_ending_after_keeps_history():
                 Switch("p", t + timedelta(days=1), t + timedelta(days=1, hours=1))])
     assert a.cancel("p", ending_after=t + timedelta(hours=2)) == 1
     assert len(a.scheduled()) == 1
+
+
+def test_cancel_unknown_appliance_is_an_error_not_a_silent_zero():
+    r = call("cancel", {"appliance": "kettle"})
+    assert r["ok"] is False
+    assert "Unknown appliance" in r["error"] and "dishwasher" in r["error"]
+
+
+def test_cancel_with_nothing_upcoming_says_so():
+    r = call("cancel", {"appliance": "dishwasher"})
+    assert r["ok"] and r["cancelled"] == 0
+    assert "nothing upcoming" in r["note"]
+
+
+def test_cancel_keeps_finished_runs_on_record():
+    d = call("plan_load", {"appliance": "dishwasher", "deadline": "07:00"})
+    call("commit_plan", {"plan_id": d["plan_id"]})
+    end = datetime.fromisoformat(server._state.actuator.scheduled()[0]["off_at"])
+    server._state.clock = lambda: end + timedelta(hours=12)
+    server._state._prices = None
+    d2 = call("plan_load", {"appliance": "dishwasher", "deadline": "07:00"})
+    call("commit_plan", {"plan_id": d2["plan_id"]})
+    r = call("cancel", {"appliance": "dishwasher"})
+    assert r["ok"] and r["cancelled"] == 1
+    assert [(x["on"], x["off"]) for x in r["runs"]] == [(x["from"], x["to"]) for x in d2["runs"]]
+    # Last night's finished run is still there for the savings history.
+    left = server._state.actuator.scheduled()
+    assert len(left) == 1 and datetime.fromisoformat(left[0]["off_at"]) == end
