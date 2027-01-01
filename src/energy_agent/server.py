@@ -231,10 +231,24 @@ async def get_schedule() -> dict:
 
 @mcp.tool()
 async def cancel(appliance: str) -> dict:
-    """Cancel everything scheduled for an appliance."""
+    """Cancel an appliance's runs that haven't finished yet. Finished runs stay on record."""
     s = _s()
-    spec = s.cfg["appliances"].get(appliance, {})
-    return {"ok": True, "cancelled": s.actuator.cancel(spec.get("plug", appliance))}
+    spec = s.cfg["appliances"].get(appliance)
+    if spec is None:
+        known = ", ".join(sorted(s.cfg["appliances"]))
+        return {"ok": False, "error": f"Unknown appliance {appliance!r}. Known: {known}."}
+    plug = spec.get("plug", appliance)
+    now = s.clock()
+    upcoming = [i for i in s.actuator.scheduled()
+                if i["plug"] == plug and datetime.fromisoformat(i["off_at"]) > now]
+    if not upcoming:
+        return {"ok": True, "cancelled": 0, "runs": [],
+                "note": f"{appliance} had nothing upcoming to cancel."}
+    # Only unfinished runs: past ones are the record the savings report is built from.
+    n = s.actuator.cancel(plug, ending_after=now)
+    return {"ok": True, "cancelled": n, "runs": [
+        {"on": s.local(datetime.fromisoformat(i["on_at"])),
+         "off": s.local(datetime.fromisoformat(i["off_at"]))} for i in upcoming]}
 
 
 def main() -> None:

@@ -4,6 +4,12 @@ Newest first.
 
 ---
 
+### 008 · Cancel only touches runs that haven't finished
+**Decision:** `cancel(appliance)` removes that appliance's unfinished runs and lists what it cancelled. Finished runs stay. An unknown appliance is an error that names the known ones, not `cancelled: 0`.
+**Why:** `cancel` used to delete the plug's whole history, so "cancel tonight's dishwasher" also wiped last night's run, which the savings report (milestone 3) needs. This is the same rule as `replace` in 007. A typo'd appliance name used to look like "nothing to cancel", so the agent would tell the person it was done while the real run stayed scheduled.
+
+---
+
 ### 007 · One upcoming run per appliance unless the person says replace
 **Decision:** `commit_plan` refuses if the appliance's plug already has a run that hasn't finished, and names it. Calling again with `replace=true` cancels the unfinished run and schedules the new one; finished runs stay on record.
 **Why:** The natural flow is "actually, make it before 9am": re-plan, agree, commit. That used to leave both runs scheduled, so the dishwasher would run twice and the EV would get its kWh twice. Silently replacing would be wrong the other way, so the agent has to ask. Two separate runs of one appliance inside the published-price window is rare enough to leave for later. Keeping finished runs matters for the savings report (milestone 3).
